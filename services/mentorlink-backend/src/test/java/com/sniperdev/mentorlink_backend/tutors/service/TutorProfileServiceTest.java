@@ -1,14 +1,14 @@
 package com.sniperdev.mentorlink_backend.tutors.service;
 
 import com.sniperdev.mentorlink_backend.common.exception.ConflictException;
+import com.sniperdev.mentorlink_backend.security.CurrentUser;
+import com.sniperdev.mentorlink_backend.security.CurrentUserProvider;
 import com.sniperdev.mentorlink_backend.tutors.dto.CreateTutorProfileRequest;
 import com.sniperdev.mentorlink_backend.tutors.dto.TutorProfileResponse;
 import com.sniperdev.mentorlink_backend.tutors.mapper.TutorProfileMapper;
 import com.sniperdev.mentorlink_backend.tutors.model.TutorProfile;
 import com.sniperdev.mentorlink_backend.tutors.repository.TutorProfileRepository;
-import com.sniperdev.mentorlink_backend.security.CurrentUser;
-import com.sniperdev.mentorlink_backend.security.CurrentUserProvider;
-import com.sniperdev.mentorlink_backend.security.UserRole;
+import com.sniperdev.mentorlink_backend.users.model.UserRole;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
