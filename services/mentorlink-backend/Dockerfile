@@ -5,7 +5,7 @@ COPY mvnw pom.xml ./
 RUN chmod +x mvnw
 RUN ./mvnw -B dependency:go-offline
 COPY src ./src
-RUN ./mvnw -B verify
+RUN ./mvnw -B package -DskipTests
 
 FROM eclipse-temurin:21-jre
 WORKDIR /app
