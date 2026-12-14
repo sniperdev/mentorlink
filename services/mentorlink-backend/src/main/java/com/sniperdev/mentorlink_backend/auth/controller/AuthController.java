@@ -3,6 +3,7 @@ package com.sniperdev.mentorlink_backend.auth.controller;
 import com.sniperdev.mentorlink_backend.auth.dto.LoginRequest;
 import com.sniperdev.mentorlink_backend.auth.dto.RegisterRequest;
 import com.sniperdev.mentorlink_backend.auth.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -23,10 +24,11 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<Void> register(
             @Valid @RequestBody RegisterRequest request,
-            HttpServletResponse response
+            HttpServletResponse response,
+            HttpServletRequest httpRequest
     ) {
 
-        authService.register(request, response);
+        authService.register(request, response, httpRequest);
 
         return ResponseEntity.status(HttpStatus.CREATED).build();
     }
@@ -34,9 +36,10 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<Void> login(
             @Valid @RequestBody LoginRequest request,
-            HttpServletResponse response
+            HttpServletResponse response,
+            HttpServletRequest httpRequest
     ) {
-        authService.login(request, response);
+        authService.login(request, response, httpRequest);
 
         return ResponseEntity.noContent().build();
     }

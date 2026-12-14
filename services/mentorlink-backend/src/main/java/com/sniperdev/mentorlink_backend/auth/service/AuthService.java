@@ -2,16 +2,21 @@ package com.sniperdev.mentorlink_backend.auth.service;
 
 import com.sniperdev.mentorlink_backend.auth.dto.LoginRequest;
 import com.sniperdev.mentorlink_backend.auth.dto.RegisterRequest;
-import com.sniperdev.mentorlink_backend.auth.refresh.service.CookieService;
-import com.sniperdev.mentorlink_backend.auth.refresh.service.RefreshTokenService;
 import com.sniperdev.mentorlink_backend.common.exception.InvalidCredentialsException;
-import com.sniperdev.mentorlink_backend.security.JwtService;
+import com.sniperdev.mentorlink_backend.identity.security.AccountPrincipal;
 import com.sniperdev.mentorlink_backend.users.model.User;
 import com.sniperdev.mentorlink_backend.users.model.UserRole;
 import com.sniperdev.mentorlink_backend.users.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,46 +26,48 @@ public class AuthService {
 
     private final UserService userService;
     private final PasswordEncoder passwordEncoder;
-    private final JwtService jwtService;
-    private final RefreshTokenService refreshTokenService;
-    private final CookieService cookieService;
+    private final AuthenticationManager authenticationManager;
+    private final SecurityContextRepository repository;
 
     @Transactional
-    public void register(RegisterRequest request, HttpServletResponse response) {
-        String passwordHash = passwordEncoder.encode(request.password());
+    public void register(RegisterRequest registerRequest, HttpServletResponse response, HttpServletRequest httpRequest) {
+        String passwordHash = passwordEncoder.encode(registerRequest.password());
 
         User user = userService.createUser(
-                request.email(),
+                registerRequest.email(),
                 passwordHash,
-                request.firstName(),
-                request.lastName(),
+                registerRequest.firstName(),
+                registerRequest.lastName(),
                 UserRole.STUDENT
         );
 
-        authenticateUser(user, response);
+        AccountPrincipal principal = AccountPrincipal.from(user);
+        principal.eraseCredentials();
+        Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities());
+
+        signIn(authentication, httpRequest, response);
     }
 
     @Transactional
-    public void login(LoginRequest request, HttpServletResponse response) {
+    public void login(LoginRequest loginRequest, HttpServletResponse response, HttpServletRequest httpRequest) {
+        Authentication authentication = authenticationManager.authenticate(
+                UsernamePasswordAuthenticationToken.unauthenticated(loginRequest.email(), loginRequest.password()));
 
-        User user = userService.getByEmail(request.email());
-
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            throw new InvalidCredentialsException();
-        }
-
-        authenticateUser(user, response);
+        signIn(authentication, httpRequest, response);
     }
 
-    private void authenticateUser(
-            User user,
+    private void signIn(
+            Authentication authentication,
+            HttpServletRequest httpRequest,
             HttpServletResponse response
     ) {
-        String accessToken = jwtService.generateAccessToken(user);
+        if (httpRequest.getSession(false) != null) {
+            httpRequest.changeSessionId();
+        }
 
-        String refreshToken = refreshTokenService.createRefreshToken(user.getId());
-
-        cookieService.addAccessTokenCookie(response, accessToken);
-        cookieService.addRefreshTokenCookie(response, refreshToken);
+        SecurityContext context = SecurityContextHolder.createEmptyContext();
+        context.setAuthentication(authentication);
+        SecurityContextHolder.setContext(context);
+        repository.saveContext(context, httpRequest, response);
     }
 }

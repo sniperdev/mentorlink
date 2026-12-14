@@ -1,6 +1,16 @@
 server:
   port: 8080
 
+  servlet:
+    session:
+      timeout: 2h
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${SESSION_COOKIE_SECURE:true}
+        name: SESSION
+
+
 spring:
   application:
     name: mentorlink-backend
@@ -19,6 +29,10 @@ spring:
       hibernate:
         format_sql: true
         show_sql: false
+
+  session:
+    jdbc:
+      initialize-schema: never
 
 management:
   endpoints:

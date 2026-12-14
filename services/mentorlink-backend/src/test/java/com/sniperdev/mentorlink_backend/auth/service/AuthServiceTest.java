@@ -2,11 +2,8 @@ package com.sniperdev.mentorlink_backend.auth.service;
 
 import com.sniperdev.mentorlink_backend.auth.dto.LoginRequest;
 import com.sniperdev.mentorlink_backend.auth.dto.RegisterRequest;
-import com.sniperdev.mentorlink_backend.auth.refresh.service.CookieService;
-import com.sniperdev.mentorlink_backend.auth.refresh.service.RefreshTokenService;
 import com.sniperdev.mentorlink_backend.common.exception.ConflictException;
 import com.sniperdev.mentorlink_backend.common.exception.InvalidCredentialsException;
-import com.sniperdev.mentorlink_backend.security.JwtService;
 import com.sniperdev.mentorlink_backend.users.model.User;
 import com.sniperdev.mentorlink_backend.users.model.UserRole;
 import com.sniperdev.mentorlink_backend.users.service.UserService;
@@ -29,21 +26,11 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
-
     @Mock
     private UserService userService;
 
     @Mock
     private PasswordEncoder passwordEncoder;
-
-    @Mock
-    private JwtService jwtService;
-
-    @Mock
-    private RefreshTokenService refreshTokenService;
-
-    @Mock
-    private CookieService cookieService;
 
     @Mock
     private HttpServletResponse response;
@@ -81,7 +68,7 @@ class AuthServiceTest {
     }
 
     @Test
-    void shouldRegisterUserAndSetCookies() {
+    void shouldRegisterUser() {
         when(passwordEncoder.encode(registerRequest.password()))
                 .thenReturn("hashedPassword");
 
@@ -92,11 +79,6 @@ class AuthServiceTest {
                 any(),
                 any()
         )).thenReturn(user);
-
-        when(jwtService.generateAccessToken(user))
-                .thenReturn("jwt-token");
-        when(refreshTokenService.createRefreshToken(user.getId()))
-                .thenReturn("refresh-token");
 
         authService.register(registerRequest, response);
 
@@ -109,10 +91,6 @@ class AuthServiceTest {
                 eq(registerRequest.lastName()),
                 eq(UserRole.STUDENT)
         );
-
-        verify(jwtService).generateAccessToken(user);
-        verify(cookieService).addAccessTokenCookie(response, "jwt-token");
-        verify(cookieService).addRefreshTokenCookie(response, "refresh-token");
     }
 
     @Test
@@ -132,12 +110,10 @@ class AuthServiceTest {
                 authService.register(registerRequest, response))
                 .isInstanceOf(ConflictException.class)
                 .hasMessageContaining("User already exists");
-
-        verify(jwtService, never()).generateAccessToken(any());
     }
 
     @Test
-    void shouldLoginAndSetCookies() {
+    void shouldLogin() {
 
         when(userService.getByEmail(loginRequest.email()))
                 .thenReturn(user);
@@ -147,20 +123,10 @@ class AuthServiceTest {
                 user.getPasswordHash()
         )).thenReturn(true);
 
-        when(jwtService.generateAccessToken(user))
-                .thenReturn("jwt-token");
-        when(refreshTokenService.createRefreshToken(user.getId()))
-                .thenReturn("refresh-token");
-
         authService.login(loginRequest, response);
 
         verify(passwordEncoder)
                 .matches(loginRequest.password(), user.getPasswordHash());
-
-        verify(jwtService)
-                .generateAccessToken(user);
-        verify(cookieService).addAccessTokenCookie(response, "jwt-token");
-        verify(cookieService).addRefreshTokenCookie(response, "refresh-token");
     }
 
     @Test
@@ -175,9 +141,6 @@ class AuthServiceTest {
         assertThatThrownBy(() ->
                 authService.login(loginRequest, response))
                 .isInstanceOf(InvalidCredentialsException.class);
-
-        verify(jwtService, never())
-                .generateAccessToken(any());
     }
 
     @Test
@@ -192,8 +155,5 @@ class AuthServiceTest {
 
         verify(passwordEncoder, never())
                 .matches(any(), any());
-
-        verify(jwtService, never())
-                .generateAccessToken(any());
     }
 }
