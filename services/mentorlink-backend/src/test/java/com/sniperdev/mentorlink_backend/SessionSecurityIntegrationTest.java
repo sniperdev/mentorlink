@@ -24,6 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -96,7 +98,10 @@ class SessionSecurityIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         Cookie session = mockMvc.perform(login(email, PASSWORD).with(csrf()))
-                .andExpect(status().isNoContent())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(email))
+                .andExpect(jsonPath("$.roles[0]").value("STUDENT"))
+                .andExpect(jsonPath("$.passwordHash").doesNotExist())
                 .andReturn().getResponse().getCookie("SESSION");
 
         assertThat(session).isNotNull();
@@ -131,15 +136,67 @@ class SessionSecurityIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 
-    private Cookie register(String email) throws Exception {
-        String body = """
-                {"email":"%s","password":"%s","firstName":"John","lastName":"Doe"}
-                """.formatted(email, PASSWORD);
+    @Test
+    void meReturnsCurrentUserOnlyWithSession() throws Exception {
+        String email = randomEmail();
+        Cookie session = register(email);
 
-        Cookie session = mockMvc.perform(post("/api/v1/auth/register")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+        mockMvc.perform(get("/api/v1/auth/me").cookie(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(email));
+        mockMvc.perform(get("/api/v1/auth/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(content().string(""));
+    }
+
+    @Test
+    void blockedAccountCannotLogIn() throws Exception {
+        String email = randomEmail();
+        register(email);
+        updateUser(email, user -> user.setStatus(UserStatus.BLOCKED));
+
+        var result = mockMvc.perform(login(email, PASSWORD).with(csrf()))
+                .andExpect(status().isForbidden())
+                .andExpect(content().string(""))
+                .andReturn();
+        assertThat(result.getResponse().getCookie("SESSION")).isNull();
+
+        // a wrong password must not reveal that the account is blocked
+        mockMvc.perform(login(email, "wrong-password").with(csrf()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void emailIsNormalizedAndDuplicateIsRejected() throws Exception {
+        String email = randomEmail();
+        register("  " + email.toUpperCase() + " ");
+
+        mockMvc.perform(login(email, PASSWORD).with(csrf())).andExpect(status().isOk());
+        mockMvc.perform(registration(email, PASSWORD))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409));
+    }
+
+    @Test
+    void passwordOutsideLimitsIsRejected() throws Exception {
+        mockMvc.perform(registration(randomEmail(), "short"))
+                .andExpect(status().isBadRequest());
+        // 40 characters, but 80 bytes
+        mockMvc.perform(registration(randomEmail(), "ą".repeat(40)))
+                .andExpect(status().isBadRequest());
+    }
+
+    private MockHttpServletRequestBuilder registration(String email, String password) {
+        return post("/api/v1/auth/register")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email":"%s","password":"%s","firstName":"John","lastName":"Doe"}
+                        """.formatted(email, password));
+    }
+
+    private Cookie register(String email) throws Exception {
+        Cookie session = mockMvc.perform(registration(email, PASSWORD))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getCookie("SESSION");
 

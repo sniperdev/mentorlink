@@ -5,7 +5,7 @@ import com.sniperdev.mentorlink_backend.auth.dto.RegisterRequest;
 import com.sniperdev.mentorlink_backend.auth.service.AuthService;
 import com.sniperdev.mentorlink_backend.common.exception.ConflictException;
 import com.sniperdev.mentorlink_backend.common.exception.GlobalExceptionHandler;
-import com.sniperdev.mentorlink_backend.common.exception.InvalidCredentialsException;
+import com.sniperdev.mentorlink_backend.common.exception.AccountSuspendedException;
 import com.sniperdev.mentorlink_backend.users.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +21,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -114,29 +115,28 @@ class AuthControllerTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk());
 
         verify(authService).login(any(LoginRequest.class), any(), any());
     }
 
     @Test
-    void shouldReturnUnauthorizedWhenCredentialsAreInvalid() throws Exception {
+    void shouldReturnForbiddenWhenAccountIsNotActive() throws Exception {
 
         LoginRequest request = new LoginRequest(
                 "john@example.com",
                 "password123"
         );
 
-        doThrow(new InvalidCredentialsException())
+        doThrow(new AccountSuspendedException())
                 .when(authService).login(any(LoginRequest.class), any(), any());
 
         mockMvc.perform(post("/api/v1/auth/login")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.status").value(401))
-                .andExpect(jsonPath("$.message").value("Invalid email or password"));
+                .andExpect(status().isForbidden())
+                .andExpect(content().string(""));
     }
 
     @Test

@@ -1,12 +1,13 @@
 package com.sniperdev.mentorlink_backend.users.service;
 
 import com.sniperdev.mentorlink_backend.common.exception.ConflictException;
-import com.sniperdev.mentorlink_backend.common.exception.InvalidCredentialsException;
+import com.sniperdev.mentorlink_backend.common.exception.ResourceNotFoundException;
 import com.sniperdev.mentorlink_backend.users.model.User;
 import com.sniperdev.mentorlink_backend.users.model.UserRole;
 import com.sniperdev.mentorlink_backend.users.model.UserStatus;
 import com.sniperdev.mentorlink_backend.users.repository.UserRepository;
 import lombok.AllArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.util.UUID;
@@ -37,14 +38,15 @@ public class UserService {
                 .status(UserStatus.ACTIVE)
                 .build();
 
-        return userRepository.save(user);
-    }
-
-    public User getByEmail(String email) {
-        return userRepository.findByEmail(email).orElseThrow(InvalidCredentialsException::new);
+        try {
+            return userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException e) {
+            // a concurrent registration passed existsByEmail first
+            throw new ConflictException("User with this email already exists");
+        }
     }
 
     public User getUserById(UUID id) {
-        return userRepository.findById(id).orElseThrow(InvalidCredentialsException::new);
+        return userRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("User not found"));
     }
 }
