@@ -12,6 +12,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -21,6 +22,7 @@ import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -104,6 +106,29 @@ class SessionSecurityIntegrationTest {
     @Test
     void stateChangingRequestWithoutCsrfTokenIsForbidden() throws Exception {
         mockMvc.perform(login(randomEmail(), PASSWORD)).andExpect(status().isForbidden());
+    }
+
+    // No .with(csrf()) here: it bypasses the real cookie and header. It also leaves the
+    // test token repository in the shared CsrfFilter, hence the fresh context.
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
+    void csrfTokenFromCookieIsAcceptedInHeader() throws Exception {
+        Cookie xsrf = mockMvc.perform(get("/api/v1/subjects"))
+                .andReturn().getResponse().getCookie("XSRF-TOKEN");
+
+        assertThat(xsrf).isNotNull();
+        assertThat(xsrf.isHttpOnly()).isFalse();
+
+        mockMvc.perform(login(randomEmail(), PASSWORD)
+                        .cookie(xsrf)
+                        .header("X-XSRF-TOKEN", "wrong-token"))
+                .andExpect(status().isForbidden());
+
+        // 401 means the request passed the CSRF check and reached authentication
+        mockMvc.perform(login(randomEmail(), PASSWORD)
+                        .cookie(xsrf)
+                        .header("X-XSRF-TOKEN", xsrf.getValue()))
+                .andExpect(status().isUnauthorized());
     }
 
     private Cookie register(String email) throws Exception {
