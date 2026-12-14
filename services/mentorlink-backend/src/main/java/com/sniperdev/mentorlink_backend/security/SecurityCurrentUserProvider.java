@@ -1,5 +1,6 @@
 package com.sniperdev.mentorlink_backend.security;
 
+import com.sniperdev.mentorlink_backend.users.model.UserRole;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;

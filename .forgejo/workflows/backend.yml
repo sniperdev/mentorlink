@@ -30,6 +30,8 @@ jobs:
 
       - name: Run tests
         working-directory: services/mentorlink-backend
+        env:
+          DOCKER_HOST: tcp://docker-in-docker:2375
         run: ./mvnw -B test
 
       - name: Set up Docker CLI
