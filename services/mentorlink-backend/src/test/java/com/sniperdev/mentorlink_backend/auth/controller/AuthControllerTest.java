@@ -6,7 +6,6 @@ import com.sniperdev.mentorlink_backend.auth.service.AuthService;
 import com.sniperdev.mentorlink_backend.common.exception.ConflictException;
 import com.sniperdev.mentorlink_backend.common.exception.GlobalExceptionHandler;
 import com.sniperdev.mentorlink_backend.common.exception.InvalidCredentialsException;
-import com.sniperdev.mentorlink_backend.security.JwtService;
 import com.sniperdev.mentorlink_backend.users.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,9 +39,6 @@ class AuthControllerTest {
     private AuthService authService;
 
     @MockitoBean
-    private JwtService jwtService;
-
-    @MockitoBean
     private UserService userService;
 
     @Test
@@ -62,7 +58,7 @@ class AuthControllerTest {
                 .andExpect(status().isCreated())
         ;
 
-        verify(authService).register(any(RegisterRequest.class), any());
+        verify(authService).register(any(RegisterRequest.class), any(), any());
     }
 
     @Test
@@ -76,7 +72,7 @@ class AuthControllerTest {
         );
 
         doThrow(new ConflictException("User already exists"))
-                .when(authService).register(any(RegisterRequest.class), any());
+                .when(authService).register(any(RegisterRequest.class), any(), any());
 
         mockMvc.perform(post("/api/v1/auth/register")
                         .with(csrf())
@@ -103,7 +99,7 @@ class AuthControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
 
-        verify(authService, never()).register(any(RegisterRequest.class), any());
+        verify(authService, never()).register(any(RegisterRequest.class), any(), any());
     }
 
     @Test
@@ -120,7 +116,7 @@ class AuthControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNoContent());
 
-        verify(authService).login(any(LoginRequest.class), any());
+        verify(authService).login(any(LoginRequest.class), any(), any());
     }
 
     @Test
@@ -132,7 +128,7 @@ class AuthControllerTest {
         );
 
         doThrow(new InvalidCredentialsException())
-                .when(authService).login(any(LoginRequest.class), any());
+                .when(authService).login(any(LoginRequest.class), any(), any());
 
         mockMvc.perform(post("/api/v1/auth/login")
                         .with(csrf())
@@ -157,6 +153,6 @@ class AuthControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
 
-        verify(authService, never()).login(any(LoginRequest.class), any());
+        verify(authService, never()).login(any(LoginRequest.class), any(), any());
     }
 }

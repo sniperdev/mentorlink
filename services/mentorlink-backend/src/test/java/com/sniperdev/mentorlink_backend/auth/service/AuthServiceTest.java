@@ -3,28 +3,44 @@ package com.sniperdev.mentorlink_backend.auth.service;
 import com.sniperdev.mentorlink_backend.auth.dto.LoginRequest;
 import com.sniperdev.mentorlink_backend.auth.dto.RegisterRequest;
 import com.sniperdev.mentorlink_backend.common.exception.ConflictException;
-import com.sniperdev.mentorlink_backend.common.exception.InvalidCredentialsException;
+import com.sniperdev.mentorlink_backend.identity.security.AccountPrincipal;
 import com.sniperdev.mentorlink_backend.users.model.User;
 import com.sniperdev.mentorlink_backend.users.model.UserRole;
 import com.sniperdev.mentorlink_backend.users.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.junit.jupiter.api.BeforeEach;
+import jakarta.servlet.http.HttpSession;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.context.SecurityContextRepository;
 
+import java.util.List;
 import java.util.UUID;
 
-import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
+
+    private static final RegisterRequest REGISTER_REQUEST =
+            new RegisterRequest("john@example.com", "password123", "John", "Doe");
+    private static final LoginRequest LOGIN_REQUEST =
+            new LoginRequest("john@example.com", "password123");
 
     @Mock
     private UserService userService;
@@ -33,127 +49,85 @@ class AuthServiceTest {
     private PasswordEncoder passwordEncoder;
 
     @Mock
+    private AuthenticationManager authenticationManager;
+
+    @Mock
+    private SecurityContextRepository securityContextRepository;
+
+    @Mock
+    private HttpServletRequest httpRequest;
+
+    @Mock
     private HttpServletResponse response;
 
     @InjectMocks
     private AuthService authService;
 
-    private RegisterRequest registerRequest;
-    private LoginRequest loginRequest;
-    private User user;
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
-    @BeforeEach
-    void setUp() {
-
-        registerRequest = new RegisterRequest(
-                "john@example.com",
-                "password123",
-                "John",
-                "Doe"
-        );
-
-        loginRequest = new LoginRequest(
-                "john@example.com",
-                "password123"
-        );
-
-        user = User.builder()
+    @Test
+    void shouldStorePrincipalWithoutPasswordHashAfterRegistration() {
+        User user = User.builder()
                 .id(UUID.randomUUID())
                 .email("john@example.com")
                 .passwordHash("hashedPassword")
-                .firstName("John")
-                .lastName("Doe")
                 .role(UserRole.STUDENT)
                 .build();
-    }
-
-    @Test
-    void shouldRegisterUser() {
-        when(passwordEncoder.encode(registerRequest.password()))
-                .thenReturn("hashedPassword");
-
+        when(passwordEncoder.encode("password123")).thenReturn("hashedPassword");
         when(userService.createUser(
-                any(),
-                any(),
-                any(),
-                any(),
-                any()
-        )).thenReturn(user);
-
-        authService.register(registerRequest, response);
-
-        verify(passwordEncoder).encode(registerRequest.password());
-
-        verify(userService).createUser(
-                eq(registerRequest.email()),
-                eq("hashedPassword"),
-                eq(registerRequest.firstName()),
-                eq(registerRequest.lastName()),
-                eq(UserRole.STUDENT)
-        );
-    }
-
-    @Test
-    void shouldThrowConflictExceptionWhenEmailAlreadyExists() {
-
-        when(passwordEncoder.encode(any())).thenReturn("hashedPassword");
-
-        when(userService.createUser(
-                any(),
-                any(),
-                any(),
-                any(),
-                any()
-        )).thenThrow(new ConflictException("User already exists"));
-
-        assertThatThrownBy(() ->
-                authService.register(registerRequest, response))
-                .isInstanceOf(ConflictException.class)
-                .hasMessageContaining("User already exists");
-    }
-
-    @Test
-    void shouldLogin() {
-
-        when(userService.getByEmail(loginRequest.email()))
+                "john@example.com", "hashedPassword", "John", "Doe", UserRole.STUDENT))
                 .thenReturn(user);
 
-        when(passwordEncoder.matches(
-                loginRequest.password(),
-                user.getPasswordHash()
-        )).thenReturn(true);
+        authService.register(REGISTER_REQUEST, response, httpRequest);
 
-        authService.login(loginRequest, response);
-
-        verify(passwordEncoder)
-                .matches(loginRequest.password(), user.getPasswordHash());
+        AccountPrincipal principal = (AccountPrincipal) savedContext().getAuthentication().getPrincipal();
+        assertThat(principal.getId()).isEqualTo(user.getId());
+        assertThat(principal.getPassword()).isNull();
     }
 
     @Test
-    void shouldThrowInvalidCredentialsExceptionWhenPasswordIsInvalid() {
+    void shouldNotStoreContextWhenEmailAlreadyExists() {
+        when(userService.createUser(any(), any(), any(), any(), any()))
+                .thenThrow(new ConflictException("User already exists"));
 
-        when(userService.getByEmail(loginRequest.email()))
-                .thenReturn(user);
+        assertThatThrownBy(() -> authService.register(REGISTER_REQUEST, response, httpRequest))
+                .isInstanceOf(ConflictException.class);
 
-        when(passwordEncoder.matches(any(), any()))
-                .thenReturn(false);
-
-        assertThatThrownBy(() ->
-                authService.login(loginRequest, response))
-                .isInstanceOf(InvalidCredentialsException.class);
+        verifyNoInteractions(securityContextRepository);
     }
 
     @Test
-    void shouldThrowInvalidCredentialsExceptionWhenUserDoesNotExist() {
+    void shouldAuthenticateAndChangeSessionIdOnLogin() {
+        Authentication authentication =
+                UsernamePasswordAuthenticationToken.authenticated("user", null, List.of());
+        when(authenticationManager.authenticate(
+                UsernamePasswordAuthenticationToken.unauthenticated("john@example.com", "password123")))
+                .thenReturn(authentication);
+        when(httpRequest.getSession(false)).thenReturn(mock(HttpSession.class));
 
-        when(userService.getByEmail(loginRequest.email()))
-                .thenThrow(new InvalidCredentialsException());
+        authService.login(LOGIN_REQUEST, response, httpRequest);
 
-        assertThatThrownBy(() ->
-                authService.login(loginRequest, response))
-                .isInstanceOf(InvalidCredentialsException.class);
+        verify(httpRequest).changeSessionId();
+        assertThat(savedContext().getAuthentication()).isSameAs(authentication);
+    }
 
-        verify(passwordEncoder, never())
-                .matches(any(), any());
+    @Test
+    void shouldNotStoreContextWhenCredentialsAreInvalid() {
+        when(authenticationManager.authenticate(any()))
+                .thenThrow(new BadCredentialsException("Bad credentials"));
+
+        assertThatThrownBy(() -> authService.login(LOGIN_REQUEST, response, httpRequest))
+                .isInstanceOf(BadCredentialsException.class);
+
+        verifyNoInteractions(securityContextRepository);
+    }
+
+    private SecurityContext savedContext() {
+        ArgumentCaptor<SecurityContext> context = ArgumentCaptor.forClass(SecurityContext.class);
+        verify(securityContextRepository).saveContext(context.capture(), any(), any());
+        return context.getValue();
     }
 }
